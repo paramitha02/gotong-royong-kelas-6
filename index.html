@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="id" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ular Tangga Gotong Royong Multiplayer (Fix Visual & Sound)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    * { font-family: 'Fredoka', sans-serif; }
+    html, body { height: 100%; margin: 0; overflow: auto; background: linear-gradient(135deg, #1a237e, #0d47a1, #00695c); }
+
+    .board-cell {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: clamp(10px, 2vw, 18px);
+      /* Perbaikan: Jangan gunakan 'all' pada transisi kotak agar tidak konflik dengan z-index pion */
+      transition: background-color 0.3s, transform 0.3s, box-shadow 0.3s;
+      border: 2px solid rgba(255,255,255,0.3);
+      z-index: 1; /* Pastikan kotak di layer bawah */
+    }
+    
+    .pion {
+      position: absolute;
+      font-size: clamp(20px, 4vw, 32px); /* Sedikit diperbesar */
+      /* Perbaikan Z-Index: Harus jauh lebih tinggi dari .board-cell */
+      z-index: 50; 
+      transition: all 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
+      filter: drop-shadow(0 4px 3px rgba(0,0,0,0.5));
+      pointer-events: none;
+      /* Memastikan posisi absolut berpatokan pada body/app container */
+    }
+
+    /* Penyesuaian warna agar lebih kontras */
+    .cell-snake { background: linear-gradient(135deg, #ff8a80, #d32f2f) !important; color: white; }
+    .cell-ladder { background: linear-gradient(135deg, #81c784, #2e7d32) !important; color: white; }
+    .cell-question { background: linear-gradient(135deg, #fff176, #fbc02d) !important; color: #333; }
+    .cell-start { background: linear-gradient(135deg, #4fc3f7, #0277bd) !important; color: white; }
+    .cell-finish { background: linear-gradient(135deg, #f06292, #c2185b) !important; color: white; }
+    .cell-normal { background: linear-gradient(135deg, #ffffff, #f5f5f5); color: #333;}
+
+    /* Style Dadu */
+    .dice-face {
+      width: 80px; height: 80px;
+      background: white;
+      border-radius: 14px;
+      display: grid;
+      padding: 12px;
+      box-shadow: 4px 4px 0 rgba(0,0,0,0.15);
+      border: 3px solid #e2a800;
+    }
+    .dot { width: 14px; height: 14px; background: #d32f2f; border-radius: 50%; align-self: center; justify-self: center; }
+    
+    .modal-overlay { background: rgba(0,0,0,0.7); backdrop-filter: blur(5px); }
+    
+    .btn-roll {
+      background: linear-gradient(135deg, #ff6b35, #ff3d00);
+      transition: all 0.2s;
+    }
+    .btn-roll:hover:not(:disabled) { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(255,61,0,0.4); }
+    .btn-roll:disabled { opacity: 0.5; cursor: not-allowed; }
+    
+    .game-board-bg {
+      background: rgba(255,255,255,0.9);
+      border: 4px solid #00897b;
+      border-radius: 16px;
+      padding: 12px;
+      position: relative; /* Anchor untuk pion */
+    }
+
+    .player-card.active {
+      transform: scale(1.03);
+      box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+      background: #fff9e6 !important;
+      border: 2px solid #f59e0b;
+    }
+
+    #musicToggle {
+      position: fixed;
+      top: 1rem;
+      right: 1rem;
+      z-index: 100;
+      background: rgba(255,255,255,0.2);
+      backdrop-filter: blur(5px);
+      padding: 10px;
+      border-radius: 50%;
+      color: white;
+      border: 1px solid rgba(255,255,255,0.3);
+      cursor: pointer;
+    }
+  </style>
+ </head>
+ <body class="h-full">
+  
+  <button id="musicToggle" onclick="toggleMusic()">
+    <i data-lucide="volume-2" id="musicIcon"></i>
+  </button>
+
+  <audio id="bgMusic" loop preload="auto">
+    <source src="https://cdn.pixabay.com/audio/2022/01/18/audio_d0a13f69d2.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="sfxDice" preload="auto">
+    <source src="https://cdn.pixabay.com/audio/2024/09/06/audio_24a1413809.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="sfxStep" preload="auto">
+    <source src="https://cdn.pixabay.com/audio/2022/03/19/audio_1311026040.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="sfxCorrect" preload="auto">
+    <source src="https://cdn.pixabay.com/audio/2021/08/04/audio_0625615707.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="sfxWrong" preload="auto">
+    <source src="https://cdn.pixabay.com/audio/2022/03/19/audio_4e4d502477.mp3" type="audio/mpeg">
+  </audio>
+  <audio id="sfxWin" preload="auto">
+    <source src="https://cdn.pixabay.com/audio/2023/11/04/audio_3d16b53a33.mp3" type="audio/mpeg">
+  </audio>
+
+  <div id="app" class="w-full min-h-full flex flex-col items-center p-3 gap-3">
+   
+   <div class="text-center mt-6">
+    <h1 id="gameTitle" class="text-3xl md:text-4xl font-bold text-white drop-shadow-lg">🏘️ Ular Tangga Gotong Royong</h1>
+    <p class="text-emerald-200 text-lg mt-1">👥 Permainan Multiplayer 5 Pemain</p>
+   </div>
+
+   <div id="startScreen" class="flex flex-col items-center gap-4 mt-8">
+    <div class="bg-white/95 rounded-2xl p-8 max-w-2xl text-center shadow-2xl border-4 border-teal-600">
+     <div class="text-8xl mb-4">🎲🏘️</div>
+     <h2 class="text-2xl font-bold text-teal-800 mb-3">Selamat Datang! 👋</h2>
+     <div class="text-left text-base bg-teal-50 rounded-xl p-5 mb-5 space-y-2 border border-teal-200">
+      <p>🎯 <strong>Aturan:</strong> Klik 'Mulai' untuk mengacak nama. Saat giliranmu, lempar dadu.</p>
+      <p>❓ <strong>Soal:</strong> Jika berhenti di kotak kuning, jawab soal untuk tetap maju. Jika salah, mundur 1 kotak!</p>
+      <p>🐍🪜 <strong>Ular & Tangga:</strong> Hijau = Naik Tangga, Merah = Turun Ular.</p>
+     </div>
+     <div id="playerSetup" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-left mb-6"></div>
+     <button onclick="startGame()" class="btn-roll text-white font-bold py-4 px-10 rounded-2xl text-xl shadow-lg w-full transform hover:scale-105 transition">🎮 Mulai Bermain!</button>
+    </div>
+   </div>
+
+   <div id="gameScreen" class="hidden w-full max-w-7xl flex flex-col lg:flex-row gap-4">
+    <div class="flex-1">
+     <div class="game-board-bg shadow-xl">
+      <div id="board" class="grid grid-cols-6 gap-1.5 relative">
+        </div>
+     </div>
+    </div>
+    <div class="w-full lg:w-96 flex flex-col gap-3">
+     <div id="playersList" class="space-y-2"></div>
+     <div class="bg-white/95 rounded-xl p-5 shadow-lg flex flex-col items-center gap-4 border border-gray-200">
+      <div id="diceContainer" class="dice-face grid-cols-3 grid-rows-3"></div>
+      <button id="rollBtn" onclick="rollDice()" class="btn-roll text-white font-bold py-3 px-6 rounded-xl w-full text-lg shadow-lg">🎲 Lempar Dadu!</button>
+     </div>
+     <div id="messageBox" class="bg-white/95 rounded-xl p-3 shadow-lg text-center text-sm hidden border border-gray-200">
+      <span id="messageText" class="font-medium text-gray-800"></span>
+     </div>
+    </div>
+   </div>
+
+   <div id="questionModal" class="hidden fixed inset-0 modal-overlay z-[100] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 max-w-xl w-full shadow-2xl border-4 border-yellow-400">
+     <div class="text-center mb-4"><span class="text-5xl">❓</span><h3 class="text-xl font-bold text-teal-800 mt-2">Soal Gotong Royong</h3></div>
+     <p id="questionText" class="text-lg font-semibold text-gray-800 mb-5 text-center bg-gray-50 p-4 rounded-xl"></p>
+     <div id="optionsContainer" class="space-y-3"></div>
+    </div>
+   </div>
+
+   <div id="endScreen" class="hidden fixed inset-0 modal-overlay z-[100] flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-8 max-w-md w-full shadow-2xl text-center border-4 border-pink-400">
+     <div class="text-8xl mb-3">🏆</div>
+     <h2 class="text-3xl font-bold text-teal-800 mb-4">Permainan Selesai!</h2>
+     <div id="endStats" class="space-y-2 mb-6 text-left bg-gray-50 p-4 rounded-xl"></div>
+     <button onclick="location.reload()" class="btn-roll text-white font-bold py-3 px-8 rounded-xl w-full text-lg">🔄 Main Lagi</button>
+    </div>
+   </div>
+  </div>
+
+  <script>
+    // Ikon Lucide
+    lucide.createIcons();
+
+    // Setup Audio
+    const audios = {
+      bg: document.getElementById('bgMusic'),
+      dice: document.getElementById('sfxDice'),
+      step: document.getElementById('sfxStep'),
+      correct: document.getElementById('sfxCorrect'),
+      wrong: document.getElementById('sfxWrong'),
+      win: document.getElementById('sfxWin')
+    };
+
+    // Atur volume
+    audios.bg.volume = 0.4;
+    audios.step.volume = 0.6;
+
+    let isMuted = true; // Default mute karena kebijakan browser baru
+
+    function toggleMusic() {
+      isMuted = !isMuted;
+      const icon = document.getElementById('musicIcon');
+      
+      if (isMuted) {
+        audios.bg.pause();
+        icon.setAttribute('data-lucide', 'volume-x');
+      } else {
+        // Play suara pertama kali butuh interaksi user
+        audios.bg.play().catch(e => console.log("Audio play blocked by browser"));
+        icon.setAttribute('data-lucide', 'volume-2');
+      }
+      lucide.createIcons(); // Re-render icon
+    }
+
+    function playSFX(key) {
+      if (isMuted || !audios[key]) return;
+      audios[key].currentTime = 0; // Reset ke awal jika sedang dimainkan
+      audios[key].play().catch(e => {});
+    }
+
+    const PIONS = ['👦','👧','🧒','👶','🧒🏽'];
+    const TOTAL_CELLS = 30;
+    const NUM_PLAYERS = 5;
+
+    // Soal lebih variatif
+    const questions = [
+      { q:"Gotong royong artinya…", o:["Bekerja sendiri","Bekerja sama","Bermain sendiri","Belajar sendiri"], a:1 },
+      { q:"Contoh gotong royong di sekolah adalah…", o:["Menyontek","Piket kelas bersama","Bermain sendiri","Tidur di kelas"], a:1 },
+      { q:"Manfaat gotong royong adalah…", o:["Pekerjaan lebih lama","Pekerjaan lebih ringan","Tidak selesai","Membuat ribut"], a:1 },
+      { q:"Sikap yang harus dimiliki saat gotong royong…", o:["Malas","Egois","Kerja sama","Marah"], a:2 },
+      { q:"Gotong royong mencerminkan sila ke… Pancasila", o:["1","2","3","5"], a:2 },
+      { q:"Membersihkan selokan desa adalah contoh gotong royong di...", o:["Rumah","Sekolah","Masyarakat","Toko"], a:2 },
+      { q:"Berbagi tugas membereskan mainan dengan adik adalah gotong royong di...", o:["Rumah","Sekolah","Masyarakat","Jalan"], a:0 }
+    ];
+
+    let playerStates = [];
+    let currentPlayerIdx = 0;
+    let isMoving = false;
+    // Tangga (Hujau)
+    let ladders = { 3: 12, 8: 18, 17: 23 };
+    // Ular (Merah)
+    let snakes = { 15: 5, 24: 14, 29: 19 };
+
+    function initPlayerSetup() {
+      const ps = document.getElementById('playerSetup');
+      for (let i = 0; i < NUM_PLAYERS; i++) {
+        ps.innerHTML += `
+          <div class="flex items-center gap-2 bg-gray-50 p-2 rounded-lg border">
+            <span class="text-3xl">${PIONS[i]}</span>
+            <input type="text" id="playerName${i}" class="flex-1 px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-teal-300 outline-none" value="Pemain ${i+1}">
+          </div>`;
+      }
+    }
+
+    function renderBoard() {
+      const board = document.getElementById('board');
+      board.innerHTML = ''; // Clear
+      
+      // Generate Kotak (Logic snake pattern 6 cols)
+      let cellData = [];
+      for (let i = 1; i <= TOTAL_CELLS; i++) { cellData.push(i); }
+      
+      // Balik arah per baris untuk efek ular tangga
+      let rows = [];
+      for (let i = 0; i < TOTAL_CELLS; i += 6) { rows.push(cellData.slice(i, i + 6)); }
+      rows.reverse(); 
+      let finalCells = [];
+      rows.forEach((row, index) => {
+        if (index % 2 === 0) { finalCells.push(...row.reverse()); } // Baris genap balik
+        else { finalCells.push(...row); }
+      });
+
+      finalCells.forEach(i => {
+        const cell = document.createElement('div');
+        cell.id = `cell-${i}`;
+        cell.className = 'board-cell cell-normal';
+        
+        if (i === 1) {
+          cell.className += ' cell-start';
+          cell.innerHTML = `<span class="font-bold">MULAI</span>`;
+        } else if (i === 30) {
+          cell.className += ' cell-finish';
+          cell.innerHTML = `<span class="font-bold">FINISH</span>`;
+        } else {
+          cell.innerHTML = `<span class="text-xs opacity-60 absolute top-1 left-1.5">${i}</span>`;
+          if (ladders[i]) {
+            cell.className += ' cell-ladder';
+            cell.innerHTML += `<span class="text-2xl mt-1">🪜</span>`;
+          } else if (snakes[i]) {
+            cell.className += ' cell-snake';
+            cell.innerHTML += `<span class="text-2xl mt-1">🐍</span>`;
+          } else {
+            cell.className += ' cell-question';
+            cell.innerHTML += `<span class="text-xl mt-1">❓</span>`;
+          }
+        }
+        board.appendChild(cell);
+      });
+
+      // Generate Pion di dalam container board
+      playerStates.forEach((_, i) => {
+        const p = document.createElement('div');
+        p.id = `pion-${i}`;
+        p.className = 'pion';
+        p.textContent = PIONS[i];
+        p.style.visibility = 'hidden'; // Sembunyi sampai game mulai
+        board.appendChild(p);
+      });
+    }
+
+    // Perbaikan Vital: updatePion menggunakan GetBoundingClientRect relatif terhadap papan
+    function updatePion(pIdx) {
+      const pos = playerStates[pIdx].position;
+      const cell = document.getElementById(`cell-${pos}`);
+      const pion = document.getElementById(`pion-${pIdx}`);
+      const board = document.getElementById('board');
+
+      if (!cell || !pion) return;
+
+      const boardRect = board.getBoundingClientRect();
+      const cellRect = cell.getBoundingClientRect();
+
+      // Hitung koordinat x, y relatif terhadap pojok kiri atas papan
+      let x = cellRect.left - boardRect.left + (cellRect.width / 2);
+      let y = cellRect.top - boardRect.top + (cellRect.height / 2);
+
+      // Beri sedikit offset berdasarkan index player agar tidak menumpuk total
+      const offsets = [
+        {dx: -10, dy: -10}, {dx: 10, dy: -10}, {dx: -10, dy: 10}, 
+        {dx: 10, dy: 10}, {dx: 0, dy: 0}
+      ];
+      
+      // Atur posisi CSS (dikurangi setengah ukuran pion agar centering)
+      pion.style.left = `${x + offsets[pIdx].dx}px`;
+      pion.style.top = `${y + offsets[pIdx].dy}px`;
+      pion.style.transform = 'translate(-50%, -50%)'; // Centering murni
+      pion.style.visibility = 'visible';
+    }
+
+    async function rollDice() {
+      if (isMoving) return;
+      isMoving = true;
+      const btn = document.getElementById('rollBtn');
+      btn.disabled = true;
+
+      playSFX('dice');
+      showMessage(`Dadu dikocok...`);
+
+      let res = 0;
+      const diceEl = document.getElementById('diceContainer');
+      diceEl.classList.add('animate-pulse'); // Efek visual kocok
+
+      // Animasi dadu acak
+      for(let i=0; i<12; i++) {
+        res = Math.floor(Math.random()*6)+1;
+        renderDice(res);
+        await new Promise(r => setTimeout(r, 70));
+      }
+      
+      diceEl.classList.remove('animate-pulse');
+      showMessage(`Dadu menunjukkan angka ${res}! Jalan ${res} langkah.`);
+      await new Promise(r => setTimeout(r, 600));
+
+      await movePlayer(res);
+    }
+
+    async function movePlayer(steps) {
+      let p = playerStates[currentPlayerIdx];
+      let oldPos = p.position;
+      let target = Math.min(p.position + steps, TOTAL_CELLS);
+
+      // Jalankan pion satu per satu
+      for (let i = oldPos + 1; i <= target; i++) {
+        p.position = i;
+        updatePion(currentPlayerIdx);
+        playSFX('step'); // Suara setiap langkah
+        await new Promise(r => setTimeout(r, 350)); // Delay langkah
+      }
+
+      await new Promise(r => setTimeout(r, 200));
+
+      // Cek Finish
+      if (p.position === 30) {
+        p.score += 100;
+        playSFX('win');
+        endGame();
+        return;
+      }
+
+      // Cek Tangga / Ular
+      if (ladders[p.position]) {
+        showMessage(`Hore! ${p.name} naik tangga ke kotak ${ladders[p.position]}`);
+        await new Promise(r => setTimeout(r, 500));
+        p.position = ladders[p.position];
+        p.score += 20;
+        updatePion(currentPlayerIdx);
+        playSFX('step');
+        await new Promise(r => setTimeout(r, 600));
+        nextTurn(); // Langsung ganti giliran setelah tangga
+      } else if (snakes[p.position]) {
+        showMessage(`Oh tidak! ${p.name} digigit ular, turun ke kotak ${snakes[p.position]}`);
+        await new Promise(r => setTimeout(r, 500));
+        p.position = snakes[p.position];
+        updatePion(currentPlayerIdx);
+        playSFX('wrong');
+        await new Promise(r => setTimeout(r, 600));
+        nextTurn(); // Langsung ganti giliran setelah ular
+      } else {
+        // Kotak Normal / Soal
+        showQuestion();
+      }
+    }
+
+    function showQuestion() {
+      const p = playerStates[currentPlayerIdx];
+      const q = questions[Math.floor(Math.random()*questions.length)];
+      document.getElementById('questionText').textContent = q.q;
+      const container = document.getElementById('optionsContainer');
+      container.innerHTML = '';
+      
+      q.o.forEach((opt, i) => {
+        const b = document.createElement('button');
+        b.className = 'w-full text-left p-4 border-2 border-gray-200 rounded-xl hover:bg-yellow-50 hover:border-yellow-300 transition font-medium';
+        b.textContent = `${opt}`;
+        b.onclick = async () => {
+          // Disable semua tombol setelah klik
+          Array.from(container.children).forEach(btn => btn.disabled = true);
+          
+          if (i === q.a) {
+            b.className += ' bg-green-100 border-green-500 text-green-800';
+            p.score += 10;
+            playSFX('correct');
+            showMessage("Benar! +10 Poin.");
+          } else {
+            b.className += ' bg-red-100 border-red-500 text-red-800';
+            // Tunjukkan jawaban benar
+            container.children[q.a].className += ' bg-green-50 border-green-300';
+            p.position = Math.max(1, p.position - 1);
+            playSFX('wrong');
+            showMessage("Salah! Mundur 1 kotak.");
+            await new Promise(r => setTimeout(r, 600));
+            updatePion(currentPlayerIdx);
+          }
+          
+          await new Promise(r => setTimeout(r, 1200));
+          document.getElementById('questionModal').classList.add('hidden');
+          nextTurn();
+        };
+        container.appendChild(b);
+      });
+      document.getElementById('questionModal').classList.remove('hidden');
+    }
+
+    function nextTurn() {
+      currentPlayerIdx = (currentPlayerIdx + 1) % NUM_PLAYERS;
+      isMoving = false;
+      document.getElementById('rollBtn').disabled = false;
+      showMessage(`Giliran ${playerStates[currentPlayerIdx].name}`);
+      updateUI();
+    }
+
+    function renderDice(v) {
+      const d = document.getElementById('diceContainer');
+      // Matriks posisi titik dadu (1-6)
+      const dotMaps = [
+        [4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]
+      ];
+      const map = dotMaps[v-1];
+      d.innerHTML = Array(9).fill(0).map((_,i) => map.includes(i) ? '<div class="dot"></div>':'').join('');
+    }
+
+    function updateUI() {
+      const list = document.getElementById('playersList');
+      list.innerHTML = playerStates.map((p, i) => `
+        <div class="player-card p-4 rounded-xl bg-white/90 border ${i===currentPlayerIdx?'active':''} transition-all duration-300">
+          <div class="flex justify-between items-center font-bold">
+            <span class="text-lg">${PIONS[i]} ${p.name}</span>
+            <span class="text-teal-700 bg-teal-50 px-3 py-1 rounded-full text-sm">${p.score} Poin</span>
+          </div>
+          <div class="text-sm text-gray-600 mt-1">Berada di kotak: <span class="font-bold text-gray-800">${p.position}</span></div>
+        </div>
+      `).join('');
+    }
+
+    function showMessage(msg) {
+      const box = document.getElementById('messageBox');
+      const text = document.getElementById('messageText');
+      text.textContent = msg;
+      box.classList.remove('hidden');
+    }
+
+    function startGame() {
+      playerStates = []; // Reset
+      for(let i=0; i<NUM_PLAYERS; i++) {
+        let nameInput = document.getElementById(`playerName${i}`).value.trim();
+        playerStates.push({
+          name: nameInput || `Pemain ${i+1}`,
+          position: 1,
+          score: 0
+        });
+      }
+      
+      document.getElementById('startScreen').classList.add('hidden');
+      document.getElementById('gameScreen').classList.remove('hidden');
+      
+      // Auto-mute di awal (kebijakan browser), user harus klik tombol volume
+      if(isMuted) {
+         showMessage("Tips: Klik ikon speaker di pojok atas untuk mengaktifkan suara.");
+      } else {
+         showMessage(`Permainan Dimulai! Giliran ${playerStates[0].name}`);
+      }
+
+      renderBoard();
+      // Taruh pion di MULAI
+      playerStates.forEach((_, i) => updatePion(i));
+      updateUI();
+      renderDice(1);
+    }
+
+    function endGame() {
+      document.getElementById('endScreen').classList.remove('hidden');
+      document.getElementById('gameScreen').classList.add('hidden');
+      const stats = document.getElementById('endStats');
+      // Sort berdasarkan score
+      let ranked = [...playerStates].sort((a,b) => b.score - a.score);
+      stats.innerHTML = ranked.map((p, i) => `
+        <div class="p-3 ${i===0?'bg-yellow-100 border-2 border-yellow-400': 'bg-white'} rounded-lg flex justify-between items-center shadow-sm">
+          <span class="font-bold text-lg">${i+1}. ${p.name}</span>
+          <b class="text-teal-700">${p.score} Poin (Kotak ${p.position})</b>
+        </div>
+      `).join('');
+    }
+
+    // Centering pion saat window di resize
+    window.addEventListener('resize', () => {
+      if(playerStates.length > 0) {
+        playerStates.forEach((_, i) => updatePion(i));
+      }
+    });
+
+    initPlayerSetup();
+  </script>
+ </body>
+</html>
